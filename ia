@@ -1,0 +1,189 @@
+import express from "express";
+import multer from "multer";
+import cors from "cors";
+import OpenAI from "openai";
+import fs from "fs";
+
+const app = express();
+app.use(cors());
+app.use(express.static("public"));
+
+const upload = multer({ dest: "uploads/" });
+
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY
+});
+
+app.post("/analyze", upload.single("image"), async (req, res) => {
+  try {
+    const image = fs.readFileSync(req.file.path);
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Dime qué comida es y cuántas calorías tiene aprox. Responde corto." },
+            {
+              type: "image_url",
+              image_url: {
+                url: `data:image/jpeg;base64,${image.toString("base64")}`
+              }
+            }
+          ]
+        }
+      ]
+    });
+
+    res.json({ result: response.choices[0].message.content });
+
+  } catch (error) {
+    res.status(500).json({ error: "Error analizando imagen" });
+  }
+});
+
+app.listen(3000, () => console.log("Servidor listo"));
+{
+  "name": "calorie-ai",
+  "version": "1.0.0",
+  "main": "server.js",
+  "type": "module",
+  "dependencies": {
+    "express": "^4.18.2",
+    "multer": "^1.4.5",
+    "openai": "^4.0.0",
+    "cors": "^2.8.5"
+  }
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Calorie AI</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#000000">
+
+<style>
+body {
+  margin:0;
+  background:black;
+  color:white;
+  font-family:Arial;
+  display:flex;
+  justify-content:center;
+}
+
+.app {
+  width:100%;
+  max-width:400px;
+  padding:20px;
+}
+
+video, img {
+  width:100%;
+  border-radius:12px;
+  margin-top:10px;
+}
+
+button {
+  width:100%;
+  padding:15px;
+  margin-top:10px;
+  background:#00ff99;
+  border:none;
+  border-radius:10px;
+}
+
+#result {
+  margin-top:20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+<h1>🍔 Calorie AI</h1>
+
+<video id="camera" autoplay></video>
+<button onclick="capture()">📸 Tomar foto</button>
+
+<canvas id="canvas" style="display:none;"></canvas>
+<img id="preview">
+
+<button onclick="analyze()">🔥 Analizar</button>
+
+<div id="result"></div>
+</div>
+
+<script>
+const video = document.getElementById("camera");
+const canvas = document.getElementById("canvas");
+const preview = document.getElementById("preview");
+const result = document.getElementById("result");
+
+navigator.mediaDevices.getUserMedia({ video: true })
+  .then(stream => video.srcObject = stream);
+
+function capture() {
+  const ctx = canvas.getContext("2d");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0);
+  preview.src = canvas.toDataURL("image/jpeg");
+}
+
+async function analyze() {
+  result.innerHTML = "Analizando...";
+
+  const blob = await (await fetch(preview.src)).blob();
+
+  const formData = new FormData();
+  formData.append("image", blob, "foto.jpg");
+
+  const res = await fetch("/analyze", {
+    method: "POST",
+    body: formData
+  });
+
+  const data = await res.json();
+
+  result.innerHTML = data.result;
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js");
+}
+</script>
+
+</body>
+</html>
+{
+  "name": "Calorie AI",
+  "short_name": "CalAI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
+self.addEventListener("install", e => {
+  e.waitUntil(
+    caches.open("app").then(cache => cache.addAll(["/"]))
+  );
+});
+
+self.addEventListener("fetch", e => {
+  e.respondWith(
+    caches.match(e.request).then(res => res || fetch(e.request))
+  );
+});
+public/icon.png
